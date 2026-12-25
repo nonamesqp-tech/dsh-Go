@@ -1,0 +1,283 @@
+diff --git a/app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/phone/PhoneControl.kt b/app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/phone/PhoneControl.kt
+index 961a3e1..9ace762 100644
+--- a/app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/phone/PhoneControl.kt
++++ b/app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/phone/PhoneControl.kt
+@@ -749,6 +749,33 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
+         DshService.refreshWakeLock()
+     }
+ 
++    fun startRemoteBridge(): PhoneGuest.Endpoint {
++        synchronized(bridge) {
++            val current = bridge.endpoint
++            if (bridge.listening && current?.tcpPort != null) return current
++        }
++        tasks.invalidateOwners()
++        retireSkills()
++        stopBridge()
++        sessions.beginCallerLaunch()
++        tasks.clearStop()
++        val ep = synchronized(bridge) {
++            bridge.start(withTcp = true)
++        }
++        refreshScreenOff()
++        emitStatus()
++        return ep
++    }
++
++    fun stopRemoteBridge() {
++        tasks.invalidateOwners()
++        retireSkills()
++        stopBridge(stopTransport = true)
++        core.worker.retire()
++        tasks.endTask()
++        emitStatus()
++    }
++
+     val bridgeListening: Boolean get() = bridge.listening
+ 
+     internal fun companionPhoneEpoch(): Long = companionRunEpoch
+diff --git a/app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/phone/PhonePlugin.kt b/app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/phone/PhonePlugin.kt
+index 67e7745..f8ba4ba 100644
+--- a/app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/phone/PhonePlugin.kt
++++ b/app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/phone/PhonePlugin.kt
+@@ -449,6 +449,14 @@ class PhonePlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandle
+                 }
+             }
+             "setCompanionSessions" -> result.success(control.setCompanionSessions((call.arguments as? Map<*, *>)?.get("ids")))
++            "startRemoteBridge" -> async(result, shortControl = true) {
++                val ep = control.startRemoteBridge()
++                mapOf("port" to ep.tcpPort, "token" to ep.token)
++            }
++            "stopRemoteBridge" -> async(result, shortControl = true) {
++                control.stopRemoteBridge()
++                true
++            }
+             "androidShellStatus" -> async(result, shortControl = true) { control.shell.status() }
+             "configureAndroidShell" -> {
+                 val args = call.arguments as? Map<*, *>
+diff --git a/app/lib/config/build_flags.dart b/app/lib/config/build_flags.dart
+new file mode 100644
+index 0000000..2340e31
+--- /dev/null
++++ b/app/lib/config/build_flags.dart
+@@ -0,0 +1,12 @@
++/// Compile-time feature flags for lite / remote-only builds.
++class BuildFlags {
++  static const bool remoteOnly = bool.fromEnvironment(
++    'REMOTE_ONLY',
++    defaultValue: false,
++  );
++
++  static const bool noCompanion = bool.fromEnvironment(
++    'NO_COMPANION',
++    defaultValue: false,
++  );
++}
+diff --git a/app/lib/remote/remote_phone_tunnel.dart b/app/lib/remote/remote_phone_tunnel.dart
+new file mode 100644
+index 0000000..893b826
+--- /dev/null
++++ b/app/lib/remote/remote_phone_tunnel.dart
+@@ -0,0 +1,123 @@
++import 'dart:async';
++import 'dart:convert';
++import 'dart:io';
++
++import 'package:dartssh2/dartssh2.dart';
++import 'package:flutter/services.dart';
++
++class RemotePhoneTunnelInfo {
++  const RemotePhoneTunnelInfo({
++    required this.localPort,
++    required this.remotePort,
++    required this.token,
++  });
++
++  final int localPort;
++  final int remotePort;
++  final String token;
++}
++
++class RemotePhoneTunnelService {
++  static const _channel = MethodChannel('dsh/phone');
++
++  SSHRemoteForward? _remoteForward;
++  StreamSubscription<SSHForwardChannel>? _acceptSub;
++  final Set<Socket> _activeSockets = {};
++  RemotePhoneTunnelInfo? _current;
++
++  RemotePhoneTunnelInfo? get current => _current;
++
++  Future<RemotePhoneTunnelInfo> attach(SSHClient sshClient) async {
++    await detach();
++
++    final raw = await _channel.invokeMapMethod<String, dynamic>('startRemoteBridge');
++    if (raw == null || raw['port'] == null || raw['token'] == null) {
++      throw StateError('Failed to start Android PhoneBridge loopback TCP listener');
++    }
++    final localPort = (raw['port'] as num).toInt();
++    final token = raw['token'] as String;
++
++    final forward = await sshClient.forwardRemote(
++      host: '127.0.0.1',
++      port: 0,
++    );
++    if (forward == null) {
++      throw StateError(
++        'SSH server refused forwardRemote. Ensure AllowTcpForwarding yes in /etc/ssh/sshd_config.',
++      );
++    }
++    _remoteForward = forward;
++
++    _acceptSub = forward.connections.listen((SSHForwardChannel channel) async {
++      Socket? phoneSocket;
++      try {
++        phoneSocket = await Socket.connect(
++          InternetAddress.loopbackIPv4,
++          localPort,
++          timeout: const Duration(seconds: 5),
++        );
++        _activeSockets.add(phoneSocket);
++
++        channel.stream.listen(
++          (data) => phoneSocket?.add(data),
++          onError: (_) => phoneSocket?.destroy(),
++          onDone: () => phoneSocket?.close(),
++        );
++
++        phoneSocket.listen(
++          (data) => channel.sink.add(data),
++          onError: (_) => channel.sink.close(),
++          onDone: () {
++            _activeSockets.remove(phoneSocket);
++            channel.sink.close();
++          },
++        );
++      } catch (_) {
++        phoneSocket?.destroy();
++        await channel.sink.close();
++      }
++    });
++
++    final payload = jsonEncode({
++      'host': '127.0.0.1',
++      'port': forward.port,
++      'token': token,
++      'protocol': 'dshPhone-v1',
++      'updated_at': DateTime.now().toUtc().toIso8601String(),
++    });
++    final session = await sshClient.execute(
++      'umask 077 && mkdir -p "\$HOME/.dsh-phone" && '
++      'tmp="\$HOME/.dsh-phone/session.json.tmp.\$\$" && '
++      'cat > "\$tmp" && mv -f "\$tmp" "\$HOME/.dsh-phone/session.json"',
++    );
++    session.stdin.add(utf8.encode('$payload\n'));
++    await session.stdin.close();
++    await session.done;
++
++    final info = RemotePhoneTunnelInfo(
++      localPort: localPort,
++      remotePort: forward.port,
++      token: token,
++    );
++    _current = info;
++    return info;
++  }
++
++  Future<void> detach({bool stopAndroidBridge = false}) async {
++    _current = null;
++    await _acceptSub?.cancel();
++    _acceptSub = null;
++
++    for (final s in _activeSockets.toList()) {
++      s.destroy();
++    }
++    _activeSockets.clear();
++
++    await _remoteForward?.close();
++    _remoteForward = null;
++
++    if (stopAndroidBridge) {
++      await _channel.invokeMethod<void>('stopRemoteBridge');
++    }
++  }
++}
+diff --git a/app/lib/remote/ssh/ssh_link.dart b/app/lib/remote/ssh/ssh_link.dart
+index ffa9efe..c5d94fa 100644
+--- a/app/lib/remote/ssh/ssh_link.dart
++++ b/app/lib/remote/ssh/ssh_link.dart
+@@ -7,6 +7,9 @@ import '../link_status.dart';
+ import 'local_forward.dart';
+ import 'remote_bootstrap.dart';
+ import 'ssh_host_config.dart';
++import 'dart:io' show Platform;
++
++import '../remote_phone_tunnel.dart';
+ import 'ssh_transport.dart';
+ 
+ /// What the person is asked on first contact with a host.
+@@ -101,6 +104,7 @@ class SshHostLink implements HostLink {
+   HostLinkStatus _status = HostLinkStatus.idle;
+ 
+   SshTransport? _transport;
++  final RemotePhoneTunnelService _phoneTunnel = RemotePhoneTunnelService();
+   Completer<SshTransport> _ready = Completer<SshTransport>();
+   LocalForwarder? _forwarder;
+   RemoteDshEndpoint? _endpoint;
+@@ -457,6 +461,13 @@ class SshHostLink implements HostLink {
+ 
+   void _installTransport(SshTransport transport) {
+     _transport = transport;
++    if (Platform.isAndroid && transport is DartSshTransport) {
++      unawaited(
++        _phoneTunnel.attach(transport.rawClient).catchError((Object _) {
++          return const RemotePhoneTunnelInfo(localPort: 0, remotePort: 0, token: '');
++        }),
++      );
++    }
+     if (!_ready.isCompleted) _ready.complete(transport);
+     unawaited(
+       transport.done.then((_) {
+@@ -486,6 +497,7 @@ class SshHostLink implements HostLink {
+   void _clearTransport(SshTransport transport) {
+     if (!identical(_transport, transport)) return;
+     _transport = null;
++    unawaited(_phoneTunnel.detach());
+     if (_ready.isCompleted) _ready = Completer<SshTransport>();
+     transport.close();
+   }
+diff --git a/app/lib/remote/ssh/ssh_transport.dart b/app/lib/remote/ssh/ssh_transport.dart
+index acf0aa3..6a65e8c 100644
+--- a/app/lib/remote/ssh/ssh_transport.dart
++++ b/app/lib/remote/ssh/ssh_transport.dart
+@@ -129,6 +129,8 @@ class DartSshTransport implements SshTransport, RemoteBootstrapShell, RemotePlat
+ 
+   final SSHClient _client;
+ 
++  SSHClient get rawClient => _client;
++
+   @override
+   bool get windowsHost => isWindowsSshServer(_client.remoteVersion);
+ 
+diff --git a/app/lib/state/phone_state.dart b/app/lib/state/phone_state.dart
+index 3c96d4a..c3d6d10 100644
+--- a/app/lib/state/phone_state.dart
++++ b/app/lib/state/phone_state.dart
+@@ -2,6 +2,8 @@ import 'dart:async';
+ 
+ import 'package:flutter/services.dart';
+ import 'package:flutter_riverpod/flutter_riverpod.dart';
++
++import '../config/build_flags.dart';
+ import 'package:shared_preferences/shared_preferences.dart';
+ 
+ import '../phone/phone_channel.dart';
+@@ -536,7 +538,7 @@ final phoneBlockerProvider = Provider<PhoneBlocker?>((ref) {
+   if (ref.watch(localRuntimeProvider.select((s) => s.status.inSafeMode))) {
+     return PhoneBlocker.safeMode;
+   }
+-  if (!ref.watch(activeHostProvider).isLocal) return PhoneBlocker.remoteHost;
++  if (!BuildFlags.remoteOnly && !ref.watch(activeHostProvider).isLocal) return PhoneBlocker.remoteHost;
+   return null;
+ });
+ 
