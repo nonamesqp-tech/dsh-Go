@@ -54,6 +54,12 @@ for (const direct of [false, true]) test(`native PTY preserves argv and cwd with
       env: { PATH: '/usr/bin:/bin', DIRECT_PTY_VALUE: 'kept' },
       cols: 120, rows: 24, terminalType: 'xterm', signal: AbortSignal.timeout(5000),
     });
+    let output = '';
+    const collect = (async () => { for await (const chunk of handle.output) output += chunk.toString(); })();
+    const result = await handle.done;
+    await collect;
+    assert.equal(result.exitCode, 0);
+    assert.equal(output.replaceAll('\r\n', '\n'), `cwd=${cwd}\narg=${literal}\nvalue=kept\n`);
   } catch (error) {
     if (direct && error?.name === 'LinuxScopeNotStartedError') {
       t.skip('hosted runner has no native Linux user scope');
@@ -61,10 +67,4 @@ for (const direct of [false, true]) test(`native PTY preserves argv and cwd with
     }
     throw error;
   }
-  let output = '';
-  const collect = (async () => { for await (const chunk of handle.output) output += chunk.toString(); })();
-  const result = await handle.done;
-  await collect;
-  assert.equal(result.exitCode, 0);
-  assert.equal(output.replaceAll('\r\n', '\n'), `cwd=${cwd}\narg=${literal}\nvalue=kept\n`);
 });
