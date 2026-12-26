@@ -44,7 +44,7 @@ internal object BackgroundA11yFallback {
         } ?: candidates.firstOrNull()
         val root = try { targetWin?.root } catch (_: Throwable) { null }
             ?: return Result(emptyList(), "a11y=noRoot(d=$displayId,win=${displayWindows.size})")
-        val winBounds = Rect().also { runCatching { targetWin.getBoundsInScreen(it) } }
+        val winBounds = Rect().also { runCatching { targetWin?.getBoundsInScreen(it) } }
         val height = winBounds.height().coerceAtLeast(1)
         val out = ArrayList<Element>()
         walk(root, 0, winBounds.top, height, targetPkg, markNew, previousLabels, out)
