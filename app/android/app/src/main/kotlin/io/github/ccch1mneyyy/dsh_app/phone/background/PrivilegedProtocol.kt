@@ -301,6 +301,7 @@ object Reasons {
     fun of(code: String?, detail: String?, textAccepted: Boolean = false, actionAttempted: Boolean? = null): String {
         // Only this native matching failure supplies a complete, already masked sentence.
         if (code == "targetMatchRefused" && !textAccepted && actionAttempted == false && detail != null) return detail
+        if (code == "treeUnavailable" && !detail.isNullOrBlank()) return "未能读取后台屏控件树（$detail），请重新观察"
         if (textAccepted) {
             // l10n:keep agent input receipt
             if (code == "treeCleanupPending") return "输入框已接受文字请求，但树连接清理未确认。下次读取后台屏时会自动重试清理，不要自动重复输入或提交。"
@@ -428,7 +429,7 @@ object Reasons {
         // l10n:keep privileged protocol
         "screenshotFailed" -> "未取得后台屏画面，可重新观察；不要重放已派发的动作"
         // l10n:keep privileged protocol
-        "treeUnavailable" -> if (!detail.isNullOrBlank()) "未能读取后台屏控件树（$detail），请重新观察" else "未能读取后台屏控件树，请重新观察"
+        "treeUnavailable" -> "未能读取后台屏控件树，请重新观察"
         // l10n:keep privileged protocol
         "locked" -> "设备已锁定，后台屏操作已停止"
         // l10n:keep privileged protocol
