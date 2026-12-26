@@ -194,7 +194,7 @@ index 0000000..893b826
 +    }
 +    _activeSockets.clear();
 +
-+    await _remoteForward?.close();
++    _remoteForward?.close();
 +    _remoteForward = null;
 +
 +    if (stopAndroidBridge) {
