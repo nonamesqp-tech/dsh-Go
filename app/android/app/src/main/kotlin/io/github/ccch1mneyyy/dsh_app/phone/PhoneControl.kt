@@ -944,8 +944,8 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
      * separately observe its ActivityAware host resumed (some vendors block silently).
      */
     fun reopen(sessionId: String?, host: String?): Boolean {
-        // Never pop a new local-engine chat window for remote CLI phone sessions.
-        if (sessionId?.startsWith("dsh-phone-") == true && (host == null || host == "local")) {
+        // Never pop a new window for remote CLI phone sessions.
+        if (sessionId?.startsWith("dsh-phone-") == true) {
             return false
         }
         val intent = if (sessionId != null && !sessionId.startsWith("ext:")) {
