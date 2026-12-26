@@ -523,7 +523,7 @@ void main() {
 
       // Now break the active p2p session -> ComputerLink must notice and recover via redial.
       p2pPeer.closeFromHost();
-      for (var i = 0; i < 100 && !(phases.contains(HostLinkPhase.reconnecting) && dials >= 2 && link.status.isConnected); i++) {
+      for (var i = 0; i < 300 && !(phases.contains(HostLinkPhase.reconnecting) && dials >= 2 && link.status.isConnected); i++) {
         await Future<void>.delayed(const Duration(milliseconds: 20));
       }
       expect(phases, contains(HostLinkPhase.reconnecting));

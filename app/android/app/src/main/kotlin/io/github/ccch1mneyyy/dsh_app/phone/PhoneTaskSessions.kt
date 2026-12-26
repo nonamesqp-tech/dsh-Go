@@ -414,7 +414,8 @@ class PhoneTaskSessions(
             callJournal?.refusal()?.let { return ToolOutput(it, isError = true) }
             if (replay == null) task.core.rejection(name)?.let { return it }
             synchronized(lock) {
-                while (task.running && live(admission) && !blocked(task) && !task.closing) {
+                while ((task.running || task.runningAdmission != null && task.runningAdmission !== admission) &&
+                    live(admission) && !blocked(task) && !task.closing) {
                     val left = remainingMs(admission)
                     if (left <= 0) return deadlineOutput()
                     lock.wait(minOf(left, 1_000))
