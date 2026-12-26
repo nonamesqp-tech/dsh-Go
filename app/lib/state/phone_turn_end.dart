@@ -291,15 +291,17 @@ class PhoneTurnEndController extends Notifier<void> {
     // Asked for from her floating self or her notification, it was outside the
     // app: the person stays where the task left them, her reply in her bubble.
     final companion = companionPhoneWindow(session);
-    final reopen = ref.read(phoneReturnPrefProvider) && !ref.read(appForegroundProvider) &&
+    const remoteOnly = bool.fromEnvironment('REMOTE_ONLY');
+    final targetHost = remoteOnly ? ref.read(activeHostProvider) : HostRef.local;
+    final reopen = !remoteOnly && ref.read(phoneReturnPrefProvider) && !ref.read(appForegroundProvider) &&
         (companion == null || companion == 'room');
-    final bot = companion == null && ref.read(dsBotSessionFilterProvider)(HostRef.local, session);
+    final bot = companion == null && ref.read(dsBotSessionFilterProvider)(targetHost, session);
     final result = await ref.read(phoneChannelProvider).finishTask(
-      taskId: id, sessionId: session, host: HostRef.local.encode(), reopen: reopen,
+      taskId: id, sessionId: session, host: targetHost.encode(), reopen: reopen,
       runId: task.endedRunId, generation: task.endedGeneration, appOnly: bot,
     );
     // No conversation to reveal, and a chat notification would open none.
-    if (companion != null) return;
+    if (companion != null || remoteOnly) return;
     if (!ref.mounted || !identical(_lifetime, lifetime) || !result.current ||
         _nativeLatest[session] != id ||
         !identical(ref.read(localConnectionProvider).value?.client, client) ||
@@ -440,7 +442,8 @@ class PhoneTurnEndController extends Notifier<void> {
       return null;
     }
     final taskId = link.taskId!;
-    final reopen = ref.read(phoneReturnPrefProvider) && !ref.read(appForegroundProvider);
+    const remoteOnly = bool.fromEnvironment('REMOTE_ONLY');
+    final reopen = !remoteOnly && ref.read(phoneReturnPrefProvider) && !ref.read(appForegroundProvider);
     // DS Bot's conversations live in their room, not the chat: just the app.
     final bot = ref.read(dsBotSessionFilterProvider)(alert.host, alert.sessionId);
     final channel = ref.read(phoneChannelProvider);
