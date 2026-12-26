@@ -28,7 +28,7 @@ export function managerCommand(name, { env = process.env } = {}) {
   const rawPath = env[pathKeyOf(env)] ?? '';
   const pathDirs = splitPathEnv(rawPath);
   const home = homedir();
-  const fallbackDirs = rawPath === '' ? [] : (process.platform === 'win32'
+  const fallbackDirs = name === 'npm' || rawPath === '' ? [] : (process.platform === 'win32'
     ? [
       env.APPDATA && join(env.APPDATA, 'npm'),
       env.PNPM_HOME,
