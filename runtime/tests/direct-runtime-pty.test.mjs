@@ -24,6 +24,8 @@ for (const direct of [false, true]) test(`native PTY preserves argv and cwd with
   // This native exec wrapper is the explicit guest boundary; no PRoot or Android claim.
   await writeFile(join(bin, 'guest'), '#!/bin/sh\nexec "$@"\n', { mode: 0o755 });
   await symlink(process.execPath, join(bin, 'node'));
+  await symlink(join(bin, 'guest'), join(bin, 'sh'));
+  await symlink(join(bin, 'guest'), join(bin, 'bash'));
   await writeFile(executable, '#!/bin/sh\nprintf "cwd=%s\\narg=%s\\nvalue=%s\\n" "$PWD" "$1" "$DIRECT_PTY_VALUE"\n', { mode: 0o755 });
   const ctx = new Context();
   const previous = globalThis[key];
