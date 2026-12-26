@@ -37,16 +37,29 @@ index 961a3e1..9ace762 100644
  
      internal fun companionPhoneEpoch(): Long = companionRunEpoch
 diff --git a/app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/phone/PhonePlugin.kt b/app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/phone/PhonePlugin.kt
-index 67e7745..f8ba4ba 100644
+index 67e7745..f480fcb 100644
 --- a/app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/phone/PhonePlugin.kt
 +++ b/app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/phone/PhonePlugin.kt
-@@ -449,6 +449,14 @@ class PhonePlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandle
+@@ -449,6 +449,27 @@ class PhonePlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandle
                  }
              }
              "setCompanionSessions" -> result.success(control.setCompanionSessions((call.arguments as? Map<*, *>)?.get("ids")))
 +            "startRemoteBridge" -> async(result, shortControl = true) {
 +                val ep = control.startRemoteBridge()
-+                mapOf("port" to ep.tcpPort, "token" to ep.token)
++                val rawId = android.provider.Settings.Secure.getString(
++                    appContext.contentResolver,
++                    android.provider.Settings.Secure.ANDROID_ID,
++                ).orEmpty()
++                val deviceId = rawId.replace(Regex("[^a-zA-Z0-9_-]"), "").ifEmpty {
++                    "dev-" + Integer.toHexString(android.os.Build.FINGERPRINT.hashCode())
++                }
++                mapOf(
++                    "port" to ep.tcpPort,
++                    "token" to ep.token,
++                    "device_id" to deviceId,
++                    "device_model" to android.os.Build.MODEL.orEmpty(),
++                    "manufacturer" to android.os.Build.MANUFACTURER.orEmpty(),
++                )
 +            }
 +            "stopRemoteBridge" -> async(result, shortControl = true) {
 +                control.stopRemoteBridge()
@@ -75,10 +88,10 @@ index 0000000..2340e31
 +}
 diff --git a/app/lib/remote/remote_phone_tunnel.dart b/app/lib/remote/remote_phone_tunnel.dart
 new file mode 100644
-index 0000000..893b826
+index 0000000..544f7a7
 --- /dev/null
 +++ b/app/lib/remote/remote_phone_tunnel.dart
-@@ -0,0 +1,123 @@
+@@ -0,0 +1,145 @@
 +import 'dart:async';
 +import 'dart:convert';
 +import 'dart:io';
@@ -91,11 +104,17 @@ index 0000000..893b826
 +    required this.localPort,
 +    required this.remotePort,
 +    required this.token,
++    this.deviceId = '',
++    this.deviceModel = '',
++    this.manufacturer = '',
 +  });
 +
 +  final int localPort;
 +  final int remotePort;
 +  final String token;
++  final String deviceId;
++  final String deviceModel;
++  final String manufacturer;
 +}
 +
 +class RemotePhoneTunnelService {
@@ -108,6 +127,13 @@ index 0000000..893b826
 +
 +  RemotePhoneTunnelInfo? get current => _current;
 +
++  static String _sanitizeId(String raw) {
++    final cleaned = raw.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '');
++    if (cleaned.length >= 4 && cleaned.length <= 64) return cleaned;
++    if (cleaned.length > 64) return cleaned.substring(0, 64);
++    return 'android-default';
++  }
++
 +  Future<RemotePhoneTunnelInfo> attach(SSHClient sshClient) async {
 +    await detach();
 +
@@ -117,6 +143,9 @@ index 0000000..893b826
 +    }
 +    final localPort = (raw['port'] as num).toInt();
 +    final token = raw['token'] as String;
++    final deviceId = _sanitizeId((raw['device_id'] as String?) ?? '');
++    final deviceModel = (raw['device_model'] as String?) ?? '';
++    final manufacturer = (raw['manufacturer'] as String?) ?? '';
 +
 +    final forward = await sshClient.forwardRemote(
 +      host: '127.0.0.1',
@@ -163,13 +192,16 @@ index 0000000..893b826
 +      'host': '127.0.0.1',
 +      'port': forward.port,
 +      'token': token,
++      'device_id': deviceId,
++      'device_model': deviceModel,
++      'manufacturer': manufacturer,
 +      'protocol': 'dshPhone-v1',
 +      'updated_at': DateTime.now().toUtc().toIso8601String(),
 +    });
 +    final session = await sshClient.execute(
-+      'umask 077 && mkdir -p "\$HOME/.dsh-phone" && '
-+      'tmp="\$HOME/.dsh-phone/session.json.tmp.\$\$" && '
-+      'cat > "\$tmp" && mv -f "\$tmp" "\$HOME/.dsh-phone/session.json"',
++      'umask 077 && mkdir -p "\$HOME/.dsh-phone/devices" && '
++      'tmp="\$HOME/.dsh-phone/devices/$deviceId.json.tmp.\$\$" && '
++      'cat > "\$tmp" && mv -f "\$tmp" "\$HOME/.dsh-phone/devices/$deviceId.json"',
 +    );
 +    session.stdin.add(utf8.encode('$payload\n'));
 +    await session.stdin.close();
@@ -179,6 +211,9 @@ index 0000000..893b826
 +      localPort: localPort,
 +      remotePort: forward.port,
 +      token: token,
++      deviceId: deviceId,
++      deviceModel: deviceModel,
++      manufacturer: manufacturer,
 +    );
 +    _current = info;
 +    return info;

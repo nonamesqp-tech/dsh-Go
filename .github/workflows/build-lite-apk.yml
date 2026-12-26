@@ -186,6 +186,10 @@ jobs:
             lib/remote/ssh/ssh_link.dart \
             lib/remote/ssh/ssh_transport.dart \
             lib/state/phone_state.dart \
+            lib/state/dsh_disk_cache.dart \
+            lib/state/agent_transcript_cache.dart \
+            lib/state/sessions_state.dart \
+            lib/state/chat_state.dart \
             lib/voice/streaming_asr.dart \
             lib/feel/feel.dart
 

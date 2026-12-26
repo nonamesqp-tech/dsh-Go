@@ -15,6 +15,7 @@ import '../usage/usage_stats.dart';
 import 'attachments.dart';
 import 'chat_error_text.dart';
 import 'connection_state.dart';
+import 'dsh_disk_cache.dart';
 import 'hosts_state.dart';
 import 'models_state.dart';
 import 'notify_state.dart' show appForegroundProvider, callChatProvider, chatAlertsProvider;
@@ -731,6 +732,31 @@ class ChatController extends Notifier<ChatState> {
     }
     // Token speed and compaction for the activity pill (see run_pulse.dart).
     final pulse = ref.watch(runPulseProvider(sessionId));
+    // Hydrate the newest cached tail (<= 256 KiB) immediately while syncing.
+    final cacheOwner = ref;
+    final diskHost = cacheOwner.read(activeHostProvider);
+    final diskHostKey = '${diskHost.kind.name}:${diskHost.id}';
+    final diskCache = cacheOwner.read(dshDiskCacheProvider);
+    if (_transcript.items.isEmpty) {
+      unawaited(
+        diskCache.readChat(diskHostKey, sessionId).then((cached) {
+          if (cached == null || !cacheOwner.mounted || !identical(client, _client)) return;
+          if (_synchronized || _transcript.items.isNotEmpty) return;
+          _transcript.apply(
+            SessionSnapshotEvent(
+              sessionId: sessionId,
+              header: cached.header,
+              cursor: cached.cursor,
+              events: cached.events,
+              hasMore: true,
+              projections: SessionProjections.empty,
+              assistantRevision: null,
+            ),
+          );
+          _publish();
+        }),
+      );
+    }
     _listen(client, pulse, building: true);
     // The stream gives up after a long outage: follow again once reconnected.
     final buildOwner = ref;
@@ -1016,9 +1042,29 @@ class ChatController extends Notifier<ChatState> {
               _synchronized = true;
               // One publication: no ready state containing the old inbox.
               _publish(freshSnapshot: true);
+              final host = owner.read(activeHostProvider);
+              owner.read(dshDiskCacheProvider).scheduleChatWrite(
+                '${host.kind.name}:${host.id}',
+                sessionId,
+                header: _transcript.header,
+                cursor: _transcript.cursor,
+                events: _transcript.events,
+                title: _transcript.title,
+              );
               if (!_syncReady.isCompleted) _syncReady.complete(true);
               _activateInteraction();
             } else if (changed) {
+              if (_synchronized) {
+                final host = owner.read(activeHostProvider);
+                owner.read(dshDiskCacheProvider).scheduleChatWrite(
+                  '${host.kind.name}:${host.id}',
+                  sessionId,
+                  header: _transcript.header,
+                  cursor: _transcript.cursor,
+                  events: _transcript.events,
+                  title: _transcript.title,
+                );
+              }
               _schedule();
             }
           },

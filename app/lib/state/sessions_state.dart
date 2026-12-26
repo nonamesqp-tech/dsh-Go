@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../companion/companion_state.dart';
 import '../runtime/runtime_state.dart';
 import 'connection_state.dart';
+import 'dsh_disk_cache.dart';
 import 'hosts_state.dart';
 import '../runtime/local_paths.dart';
 import 'read_list_cache.dart';
@@ -229,6 +230,17 @@ class SessionsController extends AsyncNotifier<List<SessionSummary>> {
         _archived = const {};
         _origin = null;
       }
+      final host = r.read(activeHostProvider);
+      final hostKey = '${host.kind.name}:${host.id}';
+      final disk = r.read(dshDiskCacheProvider);
+      unawaited(
+        disk.readSessions(hostKey).then((cached) {
+          if (!r.mounted || cached.isEmpty) return;
+          if (_all.isNotEmpty) return;
+          _all = cached.where((s) => !_deleted.contains(s.sessionId)).toList();
+          state = AsyncData(_visible());
+        }),
+      );
       return r.read(readListCacheProvider).stamp(<SessionSummary>[], null, Object());
     }
     final identity = r.watch(readListIdentityProvider);
@@ -332,6 +344,10 @@ class SessionsController extends AsyncNotifier<List<SessionSummary>> {
         final cache = r.read(readListCacheProvider);
         cache.stamp(_all, identity, client);
         _origin = cache.origin(_all);
+        if (filter == null) {
+          final host = r.read(activeHostProvider);
+          r.read(dshDiskCacheProvider).writeSessions('${host.kind.name}:${host.id}', _all);
+        }
         _readTitles(r, client);
       }
     }
@@ -640,7 +656,16 @@ class SessionsController extends AsyncNotifier<List<SessionSummary>> {
       // A failed background refresh keeps the list it had.
       if (r.mounted && seq == _loadSeq) {
         if (activity != null) cache.finishRefresh(ReadListKind.sessions, activity, failed: true);
-        if (!state.hasValue) state = AsyncError(error, stack);
+        if (!state.hasValue) {
+          final host = r.read(activeHostProvider);
+          final cached = await r.read(dshDiskCacheProvider).readSessions('${host.kind.name}:${host.id}');
+          if (r.mounted && seq == _loadSeq && cached.isNotEmpty) {
+            _all = cached.where((s) => !_deleted.contains(s.sessionId)).toList();
+            state = AsyncData(_visible());
+          } else if (r.mounted && seq == _loadSeq) {
+            state = AsyncError(error, stack);
+          }
+        }
       }
     }
   }

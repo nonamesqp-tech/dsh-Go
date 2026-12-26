@@ -104,16 +104,16 @@ List<String> _tail(List<AgentEvent> events, {required int maxEvents, required in
 }
 
 class AgentTranscriptCache {
-  AgentTranscriptCache({Future<Directory> Function()? root}) : _root = root ?? getApplicationCacheDirectory;
+  AgentTranscriptCache({Future<Directory> Function()? root}) : _root = root ?? getApplicationSupportDirectory;
 
   /// Conversations held in memory, and the events they may hold together.
   static const memoryLimit = 8;
   static const memoryEvents = 40000;
 
-  /// Files kept, and what one holds.
-  static const fileLimit = 20;
-  static const fileEvents = 1500;
-  static const fileBytes = 1536 * 1024;
+  /// Per-conversation disk tail limit (256 KiB); conversation count is unlimited.
+  static const fileLimit = 0;
+  static const fileEvents = 2000;
+  static const fileBytes = 256 * 1024;
 
   static const _writeDelay = Duration(milliseconds: 600);
 
@@ -234,6 +234,7 @@ class AgentTranscriptCache {
   }();
 
   Future<void> _prune(Directory dir) async {
+    if (fileLimit <= 0) return;
     final files = [
       await for (final entry in dir.list())
         if (entry is File && entry.path.endsWith('.jsonl')) (file: entry, at: (await entry.stat()).modified),
