@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { createPaths } from '../direct/paths.mjs';
-import { createCommands } from '../direct/processes.mjs';
+import { installCommands } from '../direct/processes.mjs';
 
 assert.ok(process.env.DSH_PREFIX, 'DSH_PREFIX must name the complete runtime prefix');
 const prefix = resolve(process.env.DSH_PREFIX);
@@ -42,7 +42,7 @@ for (const direct of [false, true]) test(`native PTY preserves argv and cwd with
   });
   if (direct) {
     const paths = createPaths(rootfs);
-    const commands = createCommands({ rootfs, bin, node: process.execPath, hostShell: '/bin/sh' }, paths);
+    const commands = installCommands({ rootfs, bin, node: process.execPath, hostShell: '/bin/sh' }, paths);
     globalThis[key] = { ...paths, ...commands };
   } else delete globalThis[key];
   await ctx.plugin(LocalSubprocessRuntime);
