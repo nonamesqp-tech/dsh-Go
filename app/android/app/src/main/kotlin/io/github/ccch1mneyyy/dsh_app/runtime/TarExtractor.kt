@@ -10,7 +10,6 @@ import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.util.zip.GZIPInputStream
-import org.tukaani.xz.XZInputStream
 
 /**
  * Streaming tar extractor for the rootfs bundle (.tar.gz / .tar.xz / .tar).
@@ -62,7 +61,7 @@ class TarExtractor(
         val counting = CountingStream(raw.buffered(1 shl 16), onProgress)
         val decoded: InputStream = when {
             fileName.endsWith(".gz") || fileName.endsWith(".tgz") -> GZIPInputStream(counting, 1 shl 16)
-            fileName.endsWith(".xz") -> XZInputStream(counting)
+            fileName.endsWith(".xz") -> throw UnsupportedOperationException("XZ extraction is disabled in Lite build")
             else -> counting
         }
         extractDecoded(decoded)

@@ -625,7 +625,12 @@ abstract final class Feel {
             continue;
           }
         }
-        final data = await rootBundle.load('assets/sounds/${cue.file}.wav');
+        final ByteData data;
+        try {
+          data = await rootBundle.load('assets/sounds/${cue.file}.wav');
+        } on FlutterError {
+          continue;
+        }
         final bytes = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
         final file = File('${dir.path}/${cue.file}-${_digest(bytes)}.wav');
         if (!await file.exists()) {

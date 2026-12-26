@@ -167,11 +167,6 @@ android {
         // nativeLibraryDir so they can be executed.
         jniLibs {
             useLegacyPackaging = true
-            // sherpa_onnx_android_* 1.13.4 and ORT Android 1.27.0 each ship an ORT 1.27.0
-            // (sherpa's own build): either serves both, with the same exports.
-            pickFirsts += "**/libonnxruntime.so"
-            // Dart uses the Sherpa C API; the C++ wrapper has no app consumer.
-            excludes += "lib/*/libsherpa-onnx-cxx-api.so"
             // Keep the Termux binaries byte-identical to runtime/out (their hashes are in the manifest).
             keepDebugSymbols += listOf("**/libproot.so", "**/libproot-loader.so", "**/libtalloc.so", "**/libandroid-shmem.so", "**/libtawcroot.so", "**/libdsh-pty.so")
         }
@@ -249,18 +244,12 @@ configurations.matching { it.name.endsWith("UnitTestRuntimeClasspath") }.configu
 }
 
 dependencies {
-    // MIT. 1.27.0 exactly: sherpa-onnx 1.13.4 (pubspec.yaml) links ORT 1.27.0's symbols.
-    // 1.23.2 crashed on Snapdragon 8 Elite with Android 16 (SME, onnxruntime#27884).
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.27.0")
-    testImplementation("com.microsoft.onnxruntime:onnxruntime:1.27.0")
+    // ONNX Runtime and org.tukaani:xz stripped in Lite build.
     // Bundled Chinese OCR. SDK statistics disclosed separately; initialization is opt-in per use.
     implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
     testImplementation("junit:junit:4.13.2")
     // Android stubs do not implement JSONObject in local JVM upgrade tests.
     testImplementation("org.json:json:20240303")
-
-    // .tar.xz support for the rootfs bundle.
-    implementation("org.tukaani:xz:1.10")
 
     // 不打扰模式 (phone/background): a shell-uid privileged display via Shizuku or self-ADB.
     implementation("dev.rikka.shizuku:api:13.1.5")       // MIT

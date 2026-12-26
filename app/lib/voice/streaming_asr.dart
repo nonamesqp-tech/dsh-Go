@@ -1,9 +1,6 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
-
-import 'package:sherpa_onnx/sherpa_onnx.dart' as sherpa;
 
 import 'streaming_asr_model.dart';
 
@@ -302,81 +299,24 @@ Future<void> _recognize((SendPort, StreamingAsrDecoderFactory) arguments) async 
 
 class _SherpaDecoder implements StreamingAsrDecoder {
   factory _SherpaDecoder(StreamingAsrModel model) {
-    for (final path in [model.encoder, model.decoder, model.joiner, model.tokens]) {
-      final stat = File(path).statSync();
-      if (stat.type != FileSystemEntityType.file || stat.size == 0) {
-        throw FileSystemException('ASR model file is missing or empty', path);
-      }
-    }
-    sherpa.initBindings();
-    final recognizer = sherpa.OnlineRecognizer(
-      sherpa.OnlineRecognizerConfig(
-        model: sherpa.OnlineModelConfig(
-          transducer: sherpa.OnlineTransducerModelConfig(
-            encoder: model.encoder,
-            decoder: model.decoder,
-            joiner: model.joiner,
-          ),
-          tokens: model.tokens,
-          modelType: 'zipformer',
-          numThreads: 2,
-          debug: false,
-        ),
-        rule2MinTrailingSilence: 1.0,
-        rule3MinUtteranceLength: 110.0,
-      ),
-    );
-    try {
-      return _SherpaDecoder._(recognizer, recognizer.createStream());
-    } catch (_) {
-      recognizer.free();
-      rethrow;
-    }
-  }
-
-  _SherpaDecoder._(this._recognizer, this._stream);
-  final sherpa.OnlineRecognizer _recognizer;
-  final sherpa.OnlineStream _stream;
-  var _text = '';
-
-  @override
-  void feed(Float32List samples) {
-    _stream.acceptWaveform(samples: samples, sampleRate: 16000);
-    _decode();
-  }
-
-  void _decode() {
-    var decoded = false;
-    while (_recognizer.isReady(_stream)) {
-      _recognizer.decode(_stream);
-      decoded = true;
-    }
-    if (decoded) _text = _recognizer.getResult(_stream).text.trim();
+    throw UnsupportedError('Local streaming ASR is disabled in Lite build');
   }
 
   @override
-  String get text => _text;
-  @override
-  bool get isEndpoint => _recognizer.isEndpoint(_stream);
-  @override
-  void reset() {
-    _recognizer.reset(_stream);
-    _text = '';
-  }
+  void feed(Float32List samples) {}
 
   @override
-  void finish() {
-    _stream.acceptWaveform(samples: Float32List(4800), sampleRate: 16000);
-    _stream.inputFinished();
-    _decode();
-  }
+  String get text => '';
 
   @override
-  void close() {
-    try {
-      _stream.free();
-    } finally {
-      _recognizer.free();
-    }
-  }
+  bool get isEndpoint => false;
+
+  @override
+  void reset() {}
+
+  @override
+  void finish() {}
+
+  @override
+  void close() {}
 }

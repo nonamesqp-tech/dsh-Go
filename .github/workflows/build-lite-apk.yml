@@ -185,7 +185,9 @@ jobs:
             lib/remote/remote_phone_tunnel.dart \
             lib/remote/ssh/ssh_link.dart \
             lib/remote/ssh/ssh_transport.dart \
-            lib/state/phone_state.dart
+            lib/state/phone_state.dart \
+            lib/voice/streaming_asr.dart \
+            lib/feel/feel.dart
 
       - name: Build arm64 Lite APK
         working-directory: app
