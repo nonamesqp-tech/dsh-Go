@@ -329,7 +329,7 @@ class SshHostLink implements HostLink {
           HostLinkErrorKind.tunnelFailed,
           appL10n.remoteErrDshPort,
           detail: '$e',
-          retryable: _config.dshMode == SshDshMode.managed,
+          retryable: true,
           diagnosticCode: e is TimeoutException
               ? HostLinkDiagnosticCode.sshTunnelTimedOut
               : e is TunnelRefused
@@ -405,12 +405,12 @@ class SshHostLink implements HostLink {
         HostLinkErrorKind.loginFailed,
         e.statusCode == 401 ? appL10n.remoteErrDshTokenRejected : appL10n.remoteErrDshSignIn,
         detail: e.statusCode == 401 ? null : '$e',
-        retryable: _config.dshMode == SshDshMode.managed && e.statusCode != 401,
+        retryable: e.statusCode != 401,
       );
     } on DshException catch (e) {
       throw HostLinkError(
         HostLinkErrorKind.tunnelFailed, appL10n.remoteErrDshTunnel, detail: '$e',
-        retryable: _config.dshMode == SshDshMode.managed,
+        retryable: true,
       );
     }
     if (_closed) {
@@ -673,7 +673,10 @@ class SshHostLink implements HostLink {
         _backoff.reset();
         _delay.skip();
       case HostLinkPhase.failed:
-        if (_status.error?.retryable ?? false) retry();
+        if (_status.error?.retryable ?? false) {
+          _backoff.reset();
+          retry();
+        }
       case HostLinkPhase.idle || HostLinkPhase.connecting:
         break;
     }
@@ -689,6 +692,7 @@ class SshHostLink implements HostLink {
     }
     if (_status.phase == HostLinkPhase.connected && hasDsh) unawaited(_probeDsh());
     if (_status.phase == HostLinkPhase.failed || _status.phase == HostLinkPhase.idle) {
+      _backoff.reset();
       unawaited(open().then((_) {}, onError: (_) {}));
     }
   }
