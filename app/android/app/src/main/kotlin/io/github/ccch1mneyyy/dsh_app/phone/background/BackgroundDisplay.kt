@@ -1298,21 +1298,40 @@ class BackgroundDisplay internal constructor(
         val compactRuntime = runtimeWaitSupported && actionWaits.get() != null &&
             runtimeWaits.current()?.request?.let { it.condition == null && it.onLocalAction == null } == true
         val decoded = buildElements(response, markNew)
-        val elements = if (compactRuntime) decoded.take(BackgroundTree.COMPACT_ELEMENT_LIMIT).map { it.copy(bounds = null) } else decoded
+        var usedA11yFallback = false
+        var a11yDiag: String? = null
+        val displayIdForFallback = response.getInt(Proto.DISPLAY_ID, -1)
+        val effectiveDecoded = if (decoded.isEmpty() && !response.getBoolean(Proto.SECURE) && displayIdForFallback > 0) {
+            val fb = BackgroundA11yFallback.read(displayIdForFallback, pkg, markNew, previousLabels)
+            a11yDiag = fb.diag
+            if (fb.elements.isNotEmpty()) {
+                usedA11yFallback = true
+                fb.elements
+            } else decoded
+        } else decoded
+        val elements = if (compactRuntime) effectiveDecoded.take(BackgroundTree.COMPACT_ELEMENT_LIMIT).map { it.copy(bounds = null) } else effectiveDecoded
         val overflow = (response.get(Proto.ELEMENT_OVERFLOW) as? Int)?.takeIf {
-            it >= 0 && response.get(Proto.COUNT) == decoded.size
+            !usedA11yFallback && it >= 0 && response.get(Proto.COUNT) == effectiveDecoded.size
         }
         // Preparation matches native bounds, but only for rows present in this public result.
         val targetElements = if (compactRuntime && runtimeWaits.current()?.request?.preparingInput == true)
-            decoded.take(elements.size) else elements
-        val poor = response.getBoolean(Proto.POOR)
+            effectiveDecoded.take(elements.size) else elements
+        val poor = if (usedA11yFallback) false else response.getBoolean(Proto.POOR)
         val portrait = response.getBoolean(Proto.PORTRAIT, true)
         val keyboardUp = response.getBoolean(Proto.KEYBOARD_UP, false)
         val detailed = response.containsKey(Proto.A_BOUNDS) && !compactRuntime
         var text = BackgroundTree.render(id, appLabel, portrait, keyboardUp, elements, background = true, poorTree = poor,
-            overflow = overflow, omittedByHost = decoded.size - elements.size,
+            overflow = overflow, omittedByHost = effectiveDecoded.size - elements.size,
             detailed = detailed,
-            treeComplete = response.get(Proto.TREE_COMPLETE) as? Boolean) + switched
+            treeComplete = if (usedA11yFallback) true else response.get(Proto.TREE_COMPLETE) as? Boolean) + switched
+        if (usedA11yFallback) {
+            text += "\n（已通过本机无障碍读取后台屏控件树：$a11yDiag）"
+        } else if (elements.isEmpty()) {
+            val privDiag = response.getString(Proto.ERROR_DETAIL)
+            if (!privDiag.isNullOrBlank() || !a11yDiag.isNullOrBlank()) {
+                text += "\n（树诊断：priv=${privDiag ?: "none"}, ${a11yDiag ?: "a11y=skip"}）"
+            }
+        }
         if (response.getBoolean(Proto.IMAGE_OMITTED)) {
             // l10n:keep agent screen protocol
             text += "\n（本页含敏感输入或控件树未完整读取，已省略截图；可继续使用已脱敏的文字信息）"

@@ -89,7 +89,9 @@ internal class PrivilegedTreeAccess(private val context: Context) {
 
         private fun register(value: Any) {
             val info = AccessibilityServiceInfo().apply {
-                packageNames = arrayOf(target)
+                // Leave packageNames unset so virtual-display and cross-package redirects
+                // aren't dropped by OEM accessibility filters; window selection still verifies pkg.
+                packageNames = null
                 eventTypes = AccessibilityEvent.TYPES_ALL_MASK
                 feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC
                 flags = AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or

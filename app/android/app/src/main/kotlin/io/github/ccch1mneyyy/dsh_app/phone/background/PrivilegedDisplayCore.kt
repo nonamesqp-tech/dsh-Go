@@ -1327,6 +1327,13 @@ class PrivilegedDisplayCore internal constructor(
         // already captured one on a non-secure display); observation after an
         // already-dispatched write must not turn that write into a failed action.
         val allowImageFallback = requireTree && wantImage && shot != null && failure != null && !secure
+        if (allowImageFallback && failure != null) {
+            val diag = when (failure) {
+                is Fault -> failure.code + (failure.detail?.let { ":$it" } ?: "")
+                else -> "${failure.javaClass.simpleName}:${failure.message?.take(120) ?: ""}"
+            }
+            response.putString(Proto.ERROR_DETAIL, diag)
+        }
         val tree = if (requireTree && !allowImageFallback) treeResult.getOrThrow() else treeResult.getOrNull()
         if (captureResult.isSuccess && shot == null && tree?.elements.isNullOrEmpty()) {
             if (requireTree) throw Fault("frameNotReady")
