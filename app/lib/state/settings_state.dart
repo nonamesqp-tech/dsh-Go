@@ -27,6 +27,7 @@ class AppSettings {
     this.chatSuggestions = true,
     this.hardwareEnterSends = false,
     this.chatTextScale = 1.0,
+    this.chatTextColor,
     this.foldCompletedTurns = true,
     this.visualReplies = true,
     this.hiveAcross = true,
@@ -69,6 +70,9 @@ class AppSettings {
 
   /// Applied after system scaling to chat content only, not the header or composer.
   final double chatTextScale;
+
+  /// Optional custom primary text color stored as 0xFFRRGGBB; null uses theme default.
+  final int? chatTextColor;
 
   /// A normally finished turn folds its thinking, tool calls and interim
   /// messages into one summary line above the answer (DSH Web's default).
@@ -122,6 +126,8 @@ class AppSettings {
     bool? chatSuggestions,
     bool? hardwareEnterSends,
     double? chatTextScale,
+    int? chatTextColor,
+    bool clearChatTextColor = false,
     bool? foldCompletedTurns,
     bool? visualReplies,
     bool? hiveAcross,
@@ -143,6 +149,7 @@ class AppSettings {
     chatSuggestions: chatSuggestions ?? this.chatSuggestions,
     hardwareEnterSends: hardwareEnterSends ?? this.hardwareEnterSends,
     chatTextScale: chatTextScale ?? this.chatTextScale,
+    chatTextColor: clearChatTextColor ? null : (chatTextColor ?? this.chatTextColor),
     foldCompletedTurns: foldCompletedTurns ?? this.foldCompletedTurns,
     visualReplies: visualReplies ?? this.visualReplies,
     hiveAcross: hiveAcross ?? this.hiveAcross,
@@ -177,6 +184,7 @@ class SettingsController extends Notifier<AppSettings> {
   static const _chatSuggestionsKey = 'chat_suggestions';
   static const _hardwareEnterKey = 'hardware_enter_sends';
   static const _chatTextScaleKey = 'chat_text_scale';
+  static const _chatTextColorKey = 'chat_text_color';
   static const _foldTurnsKey = 'fold_completed_turns';
   static const _visualRepliesKey = 'visual_replies';
   static const _hiveAcrossKey = 'hive_across';
@@ -253,6 +261,7 @@ class SettingsController extends Notifier<AppSettings> {
     final prefs = results[1] as SharedPreferences?;
     final explicitAutoStart = prefs?.containsKey(_autoStartKey) ?? false;
     final scale = prefs?.get(_chatTextScaleKey);
+    final textColor = prefs?.get(_chatTextColorKey);
     state = AppSettings(
       apiKey: creds.apiKey,
       themeMode: ThemeMode.values.firstWhere(
@@ -269,6 +278,7 @@ class SettingsController extends Notifier<AppSettings> {
       // A computer's keyboard: Enter sends, Shift+Enter breaks the line.
       hardwareEnterSends: prefs?.getBool(_hardwareEnterKey) ?? isDesktop,
       chatTextScale: scale is double && ChatTextSize.isValidScale(scale) ? scale : 1.0,
+      chatTextColor: textColor is int ? (0xFF000000 | (textColor & 0x00FFFFFF)) : null,
       foldCompletedTurns: prefs?.getBool(_foldTurnsKey) ?? true,
       visualReplies: prefs?.getBool(_visualRepliesKey) ?? true,
       hiveAcross: prefs?.getBool(_hiveAcrossKey) ?? true,
@@ -388,6 +398,19 @@ class SettingsController extends Notifier<AppSettings> {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setDouble(_chatTextScaleKey, value);
     if (ref.mounted) state = state.copyWith(chatTextScale: value);
+  }
+
+  Future<void> setChatTextColor(int? value) async {
+    if (!state.loaded) await _loaded;
+    final prefs = await SharedPreferences.getInstance();
+    if (value == null) {
+      await prefs.remove(_chatTextColorKey);
+      if (ref.mounted) state = state.copyWith(clearChatTextColor: true);
+    } else {
+      final normalized = 0xFF000000 | (value & 0x00FFFFFF);
+      await prefs.setInt(_chatTextColorKey, normalized);
+      if (ref.mounted) state = state.copyWith(chatTextColor: normalized);
+    }
   }
 
   /// Back to DeepSeek's own [model].

@@ -44,6 +44,7 @@ ThemeData buildLightTheme({
   bool fluid = false,
   ThemePack? themePack,
   Map<String, String> loadedFonts = const {},
+  Color? textColor,
 }) => _build(
   applyThemePackScheme(DshPalette.lightScheme(accent), themePack),
   applyThemePackColors(DshColors.forAccent(Brightness.light, accent), themePack, Brightness.light),
@@ -60,6 +61,7 @@ ThemeData buildLightTheme({
   fluid,
   themePack,
   loadedFonts,
+  textColor,
 );
 
 /// 深色主题。
@@ -72,6 +74,7 @@ ThemeData buildDarkTheme({
   bool fluid = false,
   ThemePack? themePack,
   Map<String, String> loadedFonts = const {},
+  Color? textColor,
 }) => _build(
   applyThemePackScheme(DshPalette.darkScheme(accent), themePack),
   applyThemePackColors(DshColors.forAccent(Brightness.dark, accent), themePack, Brightness.dark),
@@ -88,6 +91,7 @@ ThemeData buildDarkTheme({
   fluid,
   themePack,
   loadedFonts,
+  textColor,
 );
 
 /// 边到边(edge-to-edge)的系统栏样式:状态栏、导航栏全透明,图标随明暗。
@@ -124,8 +128,8 @@ TargetPlatform? themePlatformFor(String os) => os == 'ohos' ? TargetPlatform.and
 ///    它比阴影安静,在浅色雾蓝底上又比纯色块清楚。
 /// 3. **连续圆角。** 全部走 `AppShape` 的五档 + 胶囊,不手写半径。
 ThemeData _build(
-  ColorScheme scheme,
-  DshColors colors,
+  ColorScheme baseScheme,
+  DshColors baseColors,
   DshSurfaces surfaces,
   AppAccent accent,
   Locale? glyphLocale,
@@ -134,7 +138,19 @@ ThemeData _build(
   bool fluid, [
   ThemePack? themePack,
   Map<String, String> loadedFonts = const {},
+  Color? textColor,
 ]) {
+  final scheme = textColor == null
+      ? baseScheme
+      : baseScheme.copyWith(
+          onSurface: textColor,
+          onSurfaceVariant: Color.lerp(textColor, baseScheme.surface, 0.28) ?? textColor,
+        );
+  final colors = textColor == null
+      ? baseColors
+      : baseColors.copyWith(
+          textTertiary: Color.lerp(textColor, baseScheme.surface, 0.42) ?? textColor,
+        );
   // iOS 式水平推入,上一页左移变暗;系统预测返回与边缘右滑都跟手
   // (见 page_transitions.dart)。全平台同一套,二级页的观感只此一处。
   final pages = instantPages

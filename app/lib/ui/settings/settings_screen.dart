@@ -64,6 +64,7 @@ import '../update/update_tiles.dart' show UpdateBadge;
 import 'about_page.dart';
 import 'appearance/appearance_page.dart';
 import 'background_guide_page.dart';
+import 'chat_text_color_tile.dart';
 import 'chat_text_size_tile.dart';
 import 'diagnostics_page.dart';
 import 'interface_page.dart';
@@ -284,6 +285,7 @@ class SettingsScreen extends ConsumerWidget {
           children: [
             const AppearanceEntryTile(tint: SettingsHues.appearance),
             const ChatTextSizeTile(tint: SettingsHues.appearance),
+            const ChatTextColorTile(tint: SettingsHues.appearance),
             SettingsSwitchTile(
               icon: AppIcons.foldTurns,
               tint: SettingsHues.appearance,

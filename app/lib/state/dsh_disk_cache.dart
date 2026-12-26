@@ -37,7 +37,7 @@ class DshDiskCache {
   /// Per-conversation disk tail limit (256 KiB).
   static const maxChatBytes = 256 * 1024;
 
-  static const _writeDelay = Duration(milliseconds: 600);
+  static const _writeDelay = Duration(milliseconds: 1500);
 
   final Future<Directory> Function() _root;
   final _pendingChats = <String, _PendingChatWrite>{};
@@ -239,7 +239,7 @@ class DshDiskCache {
           final file = File('${dir.path}/${_hash(item.sessionId)}.jsonl');
           final part = File('${file.path}.part');
           final content = tail.isEmpty ? '$meta\n' : '$meta\n${tail.join('\n')}\n';
-          await part.writeAsString(content, flush: true);
+          await part.writeAsString(content);
           await part.rename(file.path);
         } catch (_) {}
       }

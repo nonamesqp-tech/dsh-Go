@@ -77,6 +77,7 @@ class _DshAppState extends ConsumerState<DshApp> with WidgetsBindingObserver {
   bool? _fluid;
   ThemePack? _themePack;
   Map<String, String> _loadedFonts = const {};
+  int? _textColor;
   ThemeData? _light;
   ThemeData? _dark;
 
@@ -169,8 +170,10 @@ class _DshAppState extends ConsumerState<DshApp> with WidgetsBindingObserver {
     bool fluid,
     ThemePack? themePack,
     Map<String, String> loadedFonts, {
+    Color? textColor,
     required bool needDark,
   }) {
+    final textArgb = textColor?.toARGB32();
     final changed =
         accent != _accent ||
         locale != _locale ||
@@ -178,6 +181,7 @@ class _DshAppState extends ConsumerState<DshApp> with WidgetsBindingObserver {
         instantPages != _instantPages ||
         fluid != _fluid ||
         themePack != _themePack ||
+        textArgb != _textColor ||
         !mapEquals(loadedFonts, _loadedFonts);
     if (changed) {
       _accent = accent;
@@ -186,6 +190,7 @@ class _DshAppState extends ConsumerState<DshApp> with WidgetsBindingObserver {
       _instantPages = instantPages;
       _fluid = fluid;
       _themePack = themePack;
+      _textColor = textArgb;
       _loadedFonts = loadedFonts;
       _light = null;
       _dark = null;
@@ -203,6 +208,7 @@ class _DshAppState extends ConsumerState<DshApp> with WidgetsBindingObserver {
         fluid: fluid,
         themePack: themePack,
         loadedFonts: loadedFonts,
+        textColor: textColor,
       );
     } else {
       _light ??= buildLightTheme(
@@ -214,6 +220,7 @@ class _DshAppState extends ConsumerState<DshApp> with WidgetsBindingObserver {
         fluid: fluid,
         themePack: themePack,
         loadedFonts: loadedFonts,
+        textColor: textColor,
       );
     }
   }
@@ -311,6 +318,7 @@ class _DshAppState extends ConsumerState<DshApp> with WidgetsBindingObserver {
         ? AppAccent.fromThemePack(preview.pack)
         : ref.watch(uiAccentProvider.select((v) => v.value));
     final effectiveFonts = effectivePack == null ? const <String, String>{} : ref.watch(activeThemeFontsProvider);
+    final textColorArgb = ref.watch(settingsProvider.select((s) => s.chatTextColor));
     _themesFor(
       effectiveAccent,
       locale,
@@ -319,6 +327,7 @@ class _DshAppState extends ConsumerState<DshApp> with WidgetsBindingObserver {
       fluid,
       effectivePack,
       effectiveFonts,
+      textColor: textColorArgb == null ? null : Color(textColorArgb),
       needDark: needDark,
     );
     if (!waiting && !_settled) {
