@@ -169,7 +169,7 @@ class PrivilegedDisplayCore internal constructor(
         probeDisplay || selfCheckOwner || rootTaskInfos(displayId).isEmpty()
 
     /** [shown] is the package now on top, for `foregroundChanged` only. */
-    private class Fault(val code: String, val shown: String? = null) : Exception()
+    private class Fault(val code: String, val shown: String? = null, val detail: String? = null) : Exception()
 
     /** Copied facts from a native read that sent no input. */
     private class TargetReply(val code: String, val detail: String?, val frame: Bundle) : Exception()
@@ -301,11 +301,13 @@ class PrivilegedDisplayCore internal constructor(
         else -> "deviceUnavailable"
     }
 
-    private fun failureDetail(e: Throwable): String? =
-        if (e is TargetReply) e.detail
-        else if (e is InputProbe.Failure) e.observation?.encode()
-        else if (e is Fault || e is ActionDeadline.Reached || e is InterruptedException || e is SecurityException) null
-        else e.javaClass.simpleName
+    private fun failureDetail(e: Throwable): String? = when (e) {
+        is TargetReply -> e.detail
+        is InputProbe.Failure -> e.observation?.encode()
+        is Fault -> e.detail
+        is ActionDeadline.Reached, is InterruptedException, is SecurityException -> null
+        else -> e.javaClass.simpleName
+    }
 
     private fun dispatch(op: String?, request: Bundle, response: Bundle, actionDeadline: ActionDeadline?) {
         if (op != Proto.OP_TEXT || !request.containsKey(Proto.PENDING_SEARCH_SUBMIT)) clearPendingSearchSubmit()
@@ -1321,9 +1323,11 @@ class PrivilegedDisplayCore internal constructor(
             if (shot != null) shot.raw?.let { preview.captured(it) }
             else preview.observationUnavailable(if (captureResult.isSuccess) null else "captureFailed")
         }
-        // A read must report its failure; observation after an already-dispatched write
-        // must not turn that write into a failed action that a caller might replay.
-        val tree = if (requireTree) treeResult.getOrThrow() else treeResult.getOrNull()
+        // A read must report its failure (unless the caller asked for an image and we
+        // already captured one on a non-secure display); observation after an
+        // already-dispatched write must not turn that write into a failed action.
+        val allowImageFallback = requireTree && wantImage && shot != null && failure != null && !secure
+        val tree = if (requireTree && !allowImageFallback) treeResult.getOrThrow() else treeResult.getOrNull()
         if (captureResult.isSuccess && shot == null && tree?.elements.isNullOrEmpty()) {
             if (requireTree) throw Fault("frameNotReady")
             // The action already happened. Never make the caller replay it for an absent frame.
@@ -1339,7 +1343,7 @@ class PrivilegedDisplayCore internal constructor(
         // text prefix. Never attach it when secrets were found or the scan was incomplete.
         // The typing unlock changes permission to write, never permission to reveal a secret.
         if (wantImage && shot != null) {
-            if (tree != null && tree.complete && !tree.hasSecrets) {
+            if ((tree != null && tree.complete && !tree.hasSecrets) || allowImageFallback) {
                 response.putByteArray("imageBytes", shot.jpeg)
                 response.putString("imageMime", "image/jpeg")
             } else {
@@ -1851,7 +1855,7 @@ class PrivilegedDisplayCore internal constructor(
                 stopPreview()
                 preview.invalidate()
             }
-            throw Fault(e.code)
+            throw Fault(e.code, detail = e.detail)
         }
 
     private fun readTree(displayId: Int, pkg: String, scanOtherWindows: Boolean = false, inspectVisual: Boolean = false, targetEvidence: SelfCheckTargetEvidence? = null, coordinates: Boolean = false, captureSources: Boolean = false, captureCoverage: Boolean = false): TreeRead {
@@ -1878,7 +1882,7 @@ class PrivilegedDisplayCore internal constructor(
         } else runCatching { invoke(automation, "clearCache") }
         @Suppress("UNCHECKED_CAST")
         val all = invoke(automation, "getWindowsOnAllDisplays") as? SparseArray<List<AccessibilityWindowInfo>>
-            ?: throw Fault("treeUnavailable")
+            ?: throw Fault("treeUnavailable", detail = "windows-null-d=$displayId")
         val displayWindows = all.get(displayId).orEmpty()
         val windows = displayWindows.filter {
             it.type == AccessibilityWindowInfo.TYPE_APPLICATION
@@ -1888,7 +1892,10 @@ class PrivilegedDisplayCore internal constructor(
         try {
             for (window in windows) roots.add(window.root)
             val selected = BackgroundTree.selectApplicationWindow(roots.map { it?.packageName?.toString() }, pkg)
-                ?: throw Fault(if (roots.firstOrNull() != null) "displayTargetChanged" else "treeUnavailable")
+                ?: throw Fault(
+                    if (roots.firstOrNull() != null) "displayTargetChanged" else "treeUnavailable",
+                    detail = if (roots.firstOrNull() != null) null else "empty-roots-d=$displayId-appWin=${windows.size}-allWin=${displayWindows.size}",
+                )
             val tree = TreeRead(targetId, inspectVisual, targetEvidence, coordinates, captureSources,
                 targetWitness = targetWitness, retainTargets = chooseTarget != null, captureCoverage = captureCoverage)
             tree.nativeWindowId = windows[selected.index].id

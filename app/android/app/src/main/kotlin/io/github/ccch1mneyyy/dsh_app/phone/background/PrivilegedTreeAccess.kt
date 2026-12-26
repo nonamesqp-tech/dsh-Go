@@ -13,7 +13,7 @@ import java.lang.reflect.Proxy
 
 /** One peer-wide short UiAutomation transaction, including every live node and exact close. */
 internal class PrivilegedTreeAccess(private val context: Context) {
-    class Failure(val code: String) : Exception()
+    class Failure(val code: String, val detail: String? = null) : Exception()
     private val transactions = TreeTransactions<TreeConnection> { connection ->
         tracePhase("dsh.bg.treeClose") { connection.close() }
     }
@@ -23,7 +23,14 @@ internal class PrivilegedTreeAccess(private val context: Context) {
     fun <T> read(scope: Any, display: Display, pkg: String, unavailable: String, body: (UiAutomation) -> T): T = try {
         transactions.read(scope, { TreeConnection(context, pkg) }) { connection ->
             val automation = try { tracePhase("dsh.bg.treeConnect") { connection.open(display) } }
-                catch (_: Throwable) { throw Failure(unavailable) }
+                catch (e: Failure) { throw e }
+                catch (e: Throwable) {
+                    val reg = connection.lastRegisterError
+                    val root = e.cause ?: e
+                    val desc = "${root.javaClass.simpleName}:${root.message?.take(120) ?: ""}" +
+                        (if (reg != null) "|reg=$reg" else "")
+                    throw Failure(unavailable, desc)
+                }
             body(automation)
         }
     } catch (_: TreeTransactions.CleanupPending) { throw Failure("treeCleanupPending") }
@@ -45,6 +52,8 @@ internal class PrivilegedTreeAccess(private val context: Context) {
             managerType.getMethod("unregisterUiTestAutomationService", clientType).invoke(manager, original)
         }
         private var automation: UiAutomation? = null
+        @Volatile var lastRegisterError: String? = null
+            private set
 
         fun open(display: Display): UiAutomation {
             if (Build.VERSION.SDK_INT < 34) throw Failure("textConnectionUnavailable")
@@ -54,7 +63,15 @@ internal class PrivilegedTreeAccess(private val context: Context) {
                     "asBinder" -> token
                     // Let UiAutomation reach its normal init/timeout state even if register's
                     // reply fails. The registration retains the client independently of this wait.
-                    "connect" -> { runCatching { register(args!![0]!!) }; null }
+                    "connect" -> {
+                        try {
+                            register(args!![0]!!)
+                        } catch (e: Throwable) {
+                            val root = e.cause ?: e
+                            lastRegisterError = "${root.javaClass.simpleName}:${root.message?.take(120) ?: ""}"
+                        }
+                        null
+                    }
                     "disconnect" -> { registration.unregister(); null }
                     "toString" -> "DshTreeConnection"
                     "hashCode" -> System.identityHashCode(proxy)
