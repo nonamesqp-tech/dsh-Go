@@ -241,7 +241,6 @@ void main() {
   test('asleep chat falls back to setMode on resume when an older Host ignores open.mode', () async {
     const host = HostRef.ssh('pc-asleep-old');
     final tempDir = await Directory.systemTemp.createTemp('agent_perm_old_');
-    addTearDown(() => tempDir.delete(recursive: true));
 
     SharedPreferences.setMockInitialValues({
       'agent_defaults.ssh.pc-asleep-old.claude': jsonEncode({'mode': 'default'}),
@@ -253,6 +252,10 @@ void main() {
       {'type': 'session.ready', 'permissionMode': 'default'},
       {'type': 'user.message', 'id': 'u1', 'seq': 1, 'time': 1, 'source': 'user', 'text': 'hi', 'blocks': <Object?>[]},
     ]);
+    addTearDown(() async {
+      await cache.flush();
+      if (await tempDir.exists()) await tempDir.delete(recursive: true);
+    });
 
     final server = _FakeAgentServer();
     server.handlers['attach'] = (req, s) => s.push({
