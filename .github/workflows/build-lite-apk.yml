@@ -191,6 +191,7 @@ jobs:
             lib/state/sessions_state.dart \
             lib/state/chat_state.dart \
             lib/state/settings_state.dart \
+            lib/app.dart \
             lib/ui/theme/app_theme.dart \
             lib/ui/settings/chat_text_color_tile.dart \
             lib/voice/streaming_asr.dart \
