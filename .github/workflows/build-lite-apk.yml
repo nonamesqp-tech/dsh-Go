@@ -182,6 +182,7 @@ jobs:
           flutter pub get
           flutter analyze \
             lib/config/build_flags.dart \
+            lib/remote/network_watch.dart \
             lib/remote/remote_phone_tunnel.dart \
             lib/remote/ssh/ssh_link.dart \
             lib/remote/ssh/ssh_transport.dart \

@@ -32,7 +32,7 @@ typedef DshClientConnector = Future<DshClient> Function({
 });
 
 Future<DshClient> _defaultConnector({required Uri baseUri, required String token, required String hostHeader}) =>
-    DshClient.connect(baseUri: baseUri, token: token, hostHeader: hostHeader);
+    DshClient.connect(baseUri: baseUri, token: token, hostHeader: hostHeader, backgroundLists: true);
 
 /// Trust-on-first-use check against the pinned fingerprint.
 enum HostKeyVerdict { trusted, unknown, mismatch }
@@ -108,6 +108,7 @@ class SshHostLink implements HostLink {
   Future<DshClient>? _opening;
   Timer? _keepAlive;
   int _missedPings = 0;
+  bool _kickProbing = false;
   bool _closed = false;
   Future<DshClient>? _recovery;
   bool _needsRelogin = false;
@@ -388,9 +389,9 @@ class SshHostLink implements HostLink {
     final existing = _client;
     final sameServer = previous != null && previous.port == endpoint.port && previous.token == endpoint.token;
     if (existing != null && sameServer && !_needsRelogin) {
-      // Same process behind the same port: the cookie still works and the mux
-      // reconnects through the forwarder by itself. Skip its backoff.
-      existing.mux.reconnect();
+      // Same process behind the same port: the cookie still works. Only kick
+      // the mux when it is not already connected so healthy streams stay intact.
+      if (existing.mux.state != DshConnectionState.connected) existing.mux.reconnect();
       return existing;
     }
     final DshClient client;
@@ -447,7 +448,7 @@ class SshHostLink implements HostLink {
     try {
       // A channel that opens after the timeout is still closed.
       final probe = transport.openTunnel('127.0.0.1', endpoint.port).then((channel) => channel.destroy());
-      await probe.timeout(const Duration(seconds: 5));
+      await probe.timeout(tunnelProbeTimeout);
     } catch (_) {
       if (!identical(transport, _transport)) return;
       _backoff.reset();
@@ -652,21 +653,31 @@ class SshHostLink implements HostLink {
     if (_closed) return;
     switch (_status.phase) {
       case HostLinkPhase.connected:
-        // Network changed under us: a quick ping tells whether the socket
-        // survived; a dead one triggers reconnect without waiting for the
-        // regular keepalive.
+        // Network changed or resumed: deduplicate overlapping probes and require
+        // a fast confirmation retry before tearing down a live SSH session.
+        if (_kickProbing) return;
+        final transport = _transport;
+        if (transport == null) return;
+        _kickProbing = true;
         unawaited(() async {
-          final alive = await _ping(const Duration(seconds: 5));
-          if (!alive) {
-            _backoff.reset();
-            _lost(
-              HostLinkError(
-                HostLinkErrorKind.unreachable,
-                appL10n.remoteErrSshNetworkChanged,
-                retryable: true,
-                diagnosticCode: HostLinkDiagnosticCode.sshKickProbeFailed,
-              ),
-            );
+          try {
+            var alive = await _ping(const Duration(seconds: 12));
+            if (!alive && !_closed && identical(transport, _transport)) {
+              alive = await _ping(const Duration(seconds: 5));
+            }
+            if (!alive && !_closed && identical(transport, _transport)) {
+              _backoff.reset();
+              _lost(
+                HostLinkError(
+                  HostLinkErrorKind.unreachable,
+                  appL10n.remoteErrSshNetworkChanged,
+                  retryable: true,
+                  diagnosticCode: HostLinkDiagnosticCode.sshKickProbeFailed,
+                ),
+              );
+            }
+          } finally {
+            _kickProbing = false;
           }
         }());
       case HostLinkPhase.reconnecting:

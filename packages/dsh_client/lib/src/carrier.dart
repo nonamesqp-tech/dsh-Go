@@ -296,7 +296,7 @@ FutureOr<Object?> _decodeMuxFrame(Object? data) {
   return _decodeJsonText(data);
 }
 
-const _largeJson = 1024 * 1024;
+const _largeJson = 128 * 1024;
 final _utf8Json = const Utf8Decoder(allowMalformed: true).fuse(json.decoder);
 
 Object? _parseJsonBody(List<int> bytes) {

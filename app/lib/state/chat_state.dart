@@ -661,7 +661,7 @@ class ChatController extends Notifier<ChatState> {
     Timer? release;
     void releaseLater() {
       release?.cancel();
-      release = Timer(const Duration(seconds: 60), () {
+      release = Timer(const Duration(minutes: 3), () {
         if (_transcript.running || _pending.isNotEmpty || _autoApprove) {
           releaseLater();
         } else {
@@ -777,7 +777,7 @@ class ChatController extends Notifier<ChatState> {
 
   /// How long the app may be out of sight before a running conversation on a
   /// remote host stops streaming tokens ([_quiet]).
-  static const quietAfter = Duration(seconds: 30);
+  static const quietAfter = Duration(minutes: 5);
   Timer? _awayTimer;
   bool _awayLong = false;
 
@@ -1048,8 +1048,8 @@ class ChatController extends Notifier<ChatState> {
                 sessionId,
                 header: _transcript.header,
                 cursor: _transcript.cursor,
-                events: _transcript.events,
                 title: _transcript.title,
+                eventsSource: () => owner.mounted && identical(client, _client) ? _transcript.events : null,
               );
               if (!_syncReady.isCompleted) _syncReady.complete(true);
               _activateInteraction();
@@ -1061,8 +1061,8 @@ class ChatController extends Notifier<ChatState> {
                   sessionId,
                   header: _transcript.header,
                   cursor: _transcript.cursor,
-                  events: _transcript.events,
                   title: _transcript.title,
+                  eventsSource: () => owner.mounted && identical(client, _client) ? _transcript.events : null,
                 );
               }
               _schedule();
