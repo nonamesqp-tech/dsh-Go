@@ -554,6 +554,7 @@ class ChatController extends Notifier<ChatState> {
   MuxGeneration? _snapshotGeneration;
   SessionSnapshotEvent? _followSnapshot;
   bool _synchronized = false;
+  int? _failedOlderBeforeSeq;
   bool _watchEnded = false;
   Completer<bool> _syncReady = Completer<bool>();
   Future<bool>? _resyncFuture;
@@ -839,6 +840,7 @@ class ChatController extends Notifier<ChatState> {
     _followEpoch = epoch;
     _syncScope = Object();
     _historyRead = null;
+    _failedOlderBeforeSeq = null;
     _synchronized = false;
     if (_syncReady.isCompleted) _syncReady = Completer<bool>();
     _stopTimeout?.cancel();
@@ -2467,10 +2469,12 @@ class ChatController extends Notifier<ChatState> {
     }
   }
 
+  bool canAutoLoadOlder() => _failedOlderBeforeSeq == null || _failedOlderBeforeSeq != _transcript.oldestSeq;
+
   Future<void> loadOlder() async {
     final client = _client;
     final oldest = _transcript.oldestSeq;
-    if (client == null || oldest == null || !_transcript.hasMoreHistory || state.loadingOlder) {
+    if (client == null || oldest == null || !_synchronized || !_transcript.hasMoreHistory || state.loadingOlder) {
       return;
     }
     final owner = ref;
@@ -2500,11 +2504,13 @@ class ChatController extends Notifier<ChatState> {
       // merged log in seq order so paging cannot resurrect a finished command.
       _transcript.events.forEach(_applyCommandEvent);
       _historyRead = null;
+      _failedOlderBeforeSeq = null;
       state = state.copyWith(loadingOlder: false);
       _publish();
     } catch (e) {
       if (!current()) return;
       _historyRead = null;
+      _failedOlderBeforeSeq = oldest;
       final failure = chatError(e, action: appL10n.stateChatHistoryFailed);
       state = state.copyWith(loadingOlder: false, error: failure.text, errorDetail: failure.detail);
     }

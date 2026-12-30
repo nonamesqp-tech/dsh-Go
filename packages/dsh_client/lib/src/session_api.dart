@@ -300,6 +300,7 @@ class DshClient {
   final DshCarrier carrier;
   final DshRpc rpc;
   final DshMux mux;
+  String? _historyEndpoint;
 
   /// The HTTP connection of the default carrier (cookie, health check).
   ///
@@ -692,10 +693,11 @@ class DshClient {
   // ---------------------------------------------------------------------------
   // History and live events
 
-  /// `session/page`: events strictly before [beforeSeq] (when given), or the
-  /// tail page ending exactly at [throughSeq]. [throughSeq] is the newest seq
-  /// you hold (the follow cursor); pass the oldest seq you hold as
-  /// [beforeSeq] to load older history.
+  /// `session/events` (DSH 0.4+) with fallback to `session/page` (DSH 0.2.x):
+  /// events strictly before [beforeSeq] (when given), or the tail page ending
+  /// exactly at [throughSeq]. [throughSeq] is the newest seq you hold (the
+  /// follow cursor); pass the oldest seq you hold as [beforeSeq] to load older
+  /// history.
   Future<HistoryPage> history(
     String sessionId, {
     required int throughSeq,
@@ -703,17 +705,29 @@ class DshClient {
     int? maxMessages,
     TurnWindow? turnWindow,
   }) async {
-    final value = asMapOrEmpty(
-      await rpc.call('session/page', {
-        'request': {
-          'address': sessionAddressOf(sessionId),
-          'throughSeq': throughSeq,
-          'beforeSeq': ?beforeSeq,
-          'maxMessages': ?maxMessages,
-          if (turnWindow != null) 'turnWindow': turnWindow.toJson(),
-        },
-      }),
-    );
+    final args = <String, Object?>{
+      'request': {
+        'address': sessionAddressOf(sessionId),
+        'throughSeq': throughSeq,
+        'beforeSeq': ?beforeSeq,
+        'maxMessages': ?maxMessages,
+        if (turnWindow != null) 'turnWindow': turnWindow.toJson(),
+      },
+    };
+    final preferred = _historyEndpoint ?? 'session/events';
+    Object? raw;
+    try {
+      raw = await rpc.call(preferred, args);
+      _historyEndpoint ??= preferred;
+    } on Object catch (error) {
+      if (_historyEndpoint == null && _isMissingHistoryEndpoint(error)) {
+        raw = await rpc.call('session/page', args);
+        _historyEndpoint = 'session/page';
+      } else {
+        rethrow;
+      }
+    }
+    final value = asMapOrEmpty(raw);
     return HistoryPage(
       asListOrEmpty(
         value['records'],
@@ -721,6 +735,11 @@ class DshClient {
       value['hasMore'] == true,
     );
   }
+
+  static bool _isMissingHistoryEndpoint(Object error) =>
+      (error is DshHttpException && error.statusCode == 404) ||
+      (error is DshRemoteException &&
+          (error.code == 'gateway/method-not-found' || error.code == 'gateway/not-found'));
 
   /// Live view of one session (snapshot first, then contiguous durable events,
   /// assistant-stream deltas and this session's host requests).

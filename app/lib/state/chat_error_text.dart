@@ -46,8 +46,12 @@ ChatError chatError(Object error, {required String action}) {
       'UPLOAD_LIMIT' => appL10n.stateRemoteUploadLimit,
       _ => engineErrorReason(error),
     },
-    // Uploads and exports go over HTTP: any other status means no engine.
-    DshHttpException() => engineErrorReason(error) ?? appL10n.commonEngineUnreachable,
+    // Uploads and exports go over HTTP: non-4xx statuses without a reason mean no engine.
+    DshHttpException(:final statusCode) =>
+      engineErrorReason(error) ??
+          (statusCode >= 400 && statusCode < 500
+              ? 'HTTP $statusCode'
+              : appL10n.commonEngineUnreachable),
     _ => engineErrorReason(error),
   };
   return (text: reason == null ? action : appL10n.stateActionReason(action, reason), detail: detail);

@@ -24,6 +24,7 @@ const _replayableReads = <String>{
   'schedule/catalog',
   'schedule/history',
   'session/attachment',
+  'session/events',
   'session/list',
   'session/page',
   'session/projections',

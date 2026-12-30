@@ -404,8 +404,13 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
   void _maybeLoadOlder(ScrollMetrics metrics) {
     if (_openingVersion != null || metrics.pixels - metrics.minScrollExtent > 800) return;
     final state = ref.read(chatProvider(widget.sessionId));
-    if (state.hasMoreHistory && !state.loadingOlder && !state.loading) {
-      ref.read(chatProvider(widget.sessionId).notifier).loadOlder();
+    final notifier = ref.read(chatProvider(widget.sessionId).notifier);
+    if (state.hasMoreHistory &&
+        !state.syncing &&
+        !state.loadingOlder &&
+        !state.loading &&
+        notifier.canAutoLoadOlder()) {
+      notifier.loadOlder();
     }
   }
 
@@ -563,7 +568,7 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
         'held': _held,
       });
     }
-    if (s.hasMoreHistory && _openingVersion == null) {
+    if (s.hasMoreHistory && !s.syncing && !s.loadingOlder && !s.loading && _openingVersion == null) {
       // 内容不满一屏时没有滚动事件可等:帧后看一眼是否已经在顶端。
       _afterFrame(() {
         if (_scroll.hasClients) _maybeLoadOlder(_scroll.position);
